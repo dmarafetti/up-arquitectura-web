@@ -2,7 +2,7 @@
 
 ## Encabezado
 
-Este apunte cierra el recorrido de la materia abordando la **optimización del rendimiento web** (web performance), es decir, el conjunto de técnicas orientadas a que una página o aplicación cargue rápido, responda con fluidez a la interacción del usuario y desperdicie la menor cantidad posible de recursos de red, CPU y batería. Vamos a estudiar por qué el rendimiento importa desde la experiencia de usuario, cómo se compone la latencia de una petición, qué es el critical rendering path y cuáles son sus recursos bloqueantes, y una batería de técnicas concretas: optimización de imágenes, reducción de requests HTTP, minificación, uso de CDN, eliminación de redirects innecesarios, caching, compresión GZIP y bundlers con code splitting. El objetivo es que puedas mirar cualquier aplicación web y detectar, con criterio técnico, dónde está perdiendo tiempo y qué palanca conviene accionar primero.
+Este apunte cierra el recorrido de la materia abordando la **optimización del rendimiento web** (web performance), es decir, el conjunto de técnicas orientadas a que una página o aplicación cargue rápido, responda con fluidez a la interacción del usuario y desperdicie la menor cantidad posible de recursos de red, CPU y batería. Vamos a estudiar por qué el rendimiento importa desde la experiencia de usuario, cómo se compone la latencia de una petición, qué es el critical rendering path y cuáles son sus recursos bloqueantes, y una batería de técnicas concretas: optimización de imágenes, reducción de requests HTTP, minificación y ofuscación de código, uso de CDN, eliminación de redirects innecesarios, caching, compresión GZIP y bundlers con code splitting. El objetivo es que puedas mirar cualquier aplicación web y detectar, con criterio técnico, dónde está perdiendo tiempo y qué palanca conviene accionar primero.
 
 ## Por qué importa el rendimiento web
 
@@ -150,9 +150,140 @@ Veamos un ejemplo concreto de CSS antes y después de minificar:
 .card{display:flex;flex-direction:column;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.12)}
 ```
 
-Es fundamental distinguir la minificación de la **compresión a nivel de transferencia** (GZIP o Brotli, que desarrollamos en la sección siguiente). Ambas técnicas son complementarias y aditivas, pero operan en capas distintas: la minificación reescribe el código fuente eliminando contenido que no aporta valor semántico, mientras que la compresión busca patrones repetibles dentro de un payload de texto y los reemplaza por referencias más cortas, sin conocer ni interpretar la sintaxis del lenguaje. Por eso siempre conviene minificar primero y comprimir después; de hecho, un archivo ya minificado suele seguir comprimiendo bien porque persisten patrones repetidos (nombres de propiedades CSS, palabras clave de JavaScript), aunque el minificado ya haya eliminado buena parte del "relleno" evidente.
+La minificación puede aplicarse de forma progresiva. El codelab de web.dev dedicado a este tema lo ilustra con una función de JavaScript muy simple:
+
+```js
+function soNice() {
+  let counter = 0;
+
+  while (counter < 100) {
+    console.log('nice');
+    counter++;
+  }
+}
+```
+
+Guardada en un archivo propio, pesa alrededor de 112 B. Si se eliminan todos los espacios en blanco, queda así y baja a unos 83 B:
+
+```js
+function soNice(){let counter=0;while(counter<100){console.log("nice");counter++;}}
+```
+
+Si además se acortan los nombres de las variables y se reescriben algunas expresiones, el resultado puede ser el siguiente, de unos 62 B:
+
+```js
+function soNice(){for(let i=0;i<100;)console.log("nice"),i++}
+```
+
+Es una reducción de casi la mitad (de 112 B a 62 B) en una función que de por sí pesaba muy poco. Con cada paso el código se vuelve más difícil de leer, pero el motor de JavaScript del navegador lo interpreta exactamente igual. Conviene no confundir esa menor legibilidad con protección: es un efecto colateral de ahorrar bytes, y la sección *Ofuscar código*, más abajo, explica qué cambia cuando el objetivo es, precisamente, dificultar la lectura.
+
+Es fundamental distinguir la minificación de la **compresión a nivel de transferencia** (GZIP o Brotli, que desarrollamos en la sección siguiente). Ambas técnicas son complementarias y aditivas, pero operan en capas distintas: la minificación reescribe el código fuente eliminando contenido que no aporta valor semántico, mientras que la compresión busca patrones repetibles dentro de un payload de texto y los reemplaza por referencias más cortas, sin conocer ni interpretar la sintaxis del lenguaje. Por eso siempre conviene minificar primero y comprimir después; de hecho, un archivo ya minificado suele seguir comprimiendo bien porque persisten patrones repetidos (nombres de propiedades CSS, palabras clave de JavaScript), aunque el minificado ya haya eliminado buena parte del "relleno" evidente. La sección sobre compresión GZIP muestra, con números concretos, cuánto más se ahorra al combinar ambas técnicas.
 
 En la práctica, la minificación no se hace a mano: es un paso automatizado que ejecutan los **bundlers** (Vite, webpack, esbuild, entre otros) como parte del proceso de build previo al despliegue, de manera que el código fuente que mantiene el equipo de desarrollo permanece legible mientras que el artefacto que efectivamente viaja por la red está optimizado para transferencia.
+
+Qué herramienta ejecuta la minificación depende del stack del proyecto. **Terser** es una herramienta muy difundida para minificar JavaScript. webpack, desde su versión 4 (la que usa el codelab), minifica el bundle por defecto cuando se compila en modo `production`, apoyándose en `TerserWebpackPlugin`, un plugin de Terser; con versiones anteriores hay que instalarlo e incorporarlo al proceso de build. Existen alternativas, como `BabelMinifyWebpackPlugin` y `ClosureCompilerPlugin`, y si el proyecto no usa ningún bundler, Terser puede ejecutarse como herramienta de línea de comandos o incluirse directamente como dependencia. En cualquier caso, conviene confirmar que el build de producción corre con la minificación activa.
+
+Para medir el efecto se puede usar la pestaña **Network** de las DevTools de Chrome: con la opción *Disable cache* marcada, se recarga la página, se abre el archivo del bundle y se compara su respuesta y su tamaño con y sin minificar.
+
+## Ofuscar código
+
+La **ofuscación** (*obfuscation*) de software es la práctica de generar código fuente o código máquina intencionalmente difícil de entender para personas o programas. Según Wikipedia, se ofusca para ocultar el propósito, la lógica o los valores embebidos de un programa; las razones principales son evitar su manipulación y desalentar la ingeniería inversa, aunque también existe una vertiente recreativa, como los concursos que premian el código más creativamente ilegible (por ejemplo, el *International Obfuscated C Code Contest*). Igual que en la minificación, el programa resultante se comporta igual que el original: lo único que cambia es cuánto cuesta leerlo. Aunque puede hacerse a mano, lo habitual es usar herramientas dedicadas, los *obfuscators*.
+
+En JavaScript el problema es concreto: el código del cliente viaja en texto y cualquiera puede leerlo y modificarlo con el depurador del navegador. Por eso se recurre a la ofuscación para proteger lógica propietaria o la que defiende a una aplicación frente a abuso, trampas o piratería. Las técnicas más comunes son:
+
+- **Renombrado**: los identificadores se reemplazan por nombres sin significado, como `_0x3c`.
+- **Codificación de datos**: números y cadenas se reescriben de formas equivalentes pero difíciles de reconocer, por ejemplo con valores hexadecimales.
+- **Aplanamiento del flujo de control** (*control flow flattening*): el cuerpo de las funciones, los ciclos y las ramas condicionales se divide en bloques básicos que se colocan dentro de un único ciclo infinito, con un `switch` que decide qué bloque se ejecuta en cada vuelta. Desaparecen las construcciones condicionales que hacían legible el código.
+- **Predicados opacos**: condiciones cuyo valor conoce quien ofusca, pero que se calculan de una forma poco obvia para quien lee.
+- **Código muerto**: bloques que nunca se ejecutan y solo sirven para distraer.
+- **Ofuscación no alfanumérica**: el programa se expresa usando únicamente unos pocos símbolos, como `[]`, `!`, `+` y paréntesis.
+
+Para verlas en acción, tomemos una función que arma recomendaciones de productos, el tipo de algoritmo con el que la guía de Jscrambler ilustra estas técnicas. Los ejemplos que siguen son versiones propias, escritas para este apunte; `getWeight` es una función auxiliar que calcula el peso de un producto y no se muestra.
+
+```js
+function getRecommendations(products, numRecommendations) {
+  const weights = [];
+  for (let i = 0; i < products.length; i++) {
+    const product = products[i];
+    const weight = getWeight(product);
+    weights.push({_id: product.id, weight});
+  }
+
+  weights.sort((recommendation1, recommendation2) =>
+    recommendation2.weight - recommendation1.weight
+  );
+
+  return weights.slice(0, numRecommendations);
+}
+```
+
+Minificada, la función queda así (versión ilustrativa, parecida a la salida de un minificador):
+
+```js
+function getRecommendations(e,t){const n=[];for(let r=0;r<e.length;r++){const o=e[r],i=getWeight(o);n.push({_id:o.id,weight:i})}return n.sort((e,t)=>t.weight-e.weight),n.slice(0,t)}
+```
+
+Los nombres locales desaparecieron, pero el nombre de la función, `getWeight` y las llamadas a `push`, `sort` y `slice` siguen a la vista: la estructura y la lógica continúan siendo reconocibles. Es lo que señala la guía de Jscrambler: los minificadores reducen el tamaño del código, pero no lo protegen.
+
+Con aplanamiento del flujo de control, un predicado opaco y código muerto, la misma función puede verse así:
+
+```js
+function getRecommendations(_0xa, _0xb) {
+  var _0xs = 0x0, _0xw, _0xi, _0xp;
+  while (true) {
+    switch (_0xs) {
+      case 0x0: _0xw = []; _0xi = 0x0; _0xs = 0x1; break;
+      case 0x1:
+        if ((_0xi * _0xi) % 0x4 === 0x2) { _0xs = 0x9; break; } // nunca es verdadero
+        _0xs = _0xi < _0xa.length ? 0x2 : 0x4; break;
+      case 0x2: _0xp = _0xa[_0xi]; _0xw.push({ _id: _0xp.id, weight: getWeight(_0xp) }); _0xs = 0x3; break;
+      case 0x3: _0xi++; _0xs = 0x1; break;
+      case 0x4:
+        _0xw.sort(function (_0xc, _0xd) { return _0xd.weight - _0xc.weight; });
+        return _0xw.slice(0x0, _0xb);
+      case 0x9: _0xw.length = 0x0; _0xs = 0x4; break; // código muerto
+    }
+  }
+}
+```
+
+El `for` desapareció: el recorrido se convirtió en una máquina de estados controlada por la variable `_0xs`. La condición `(_0xi * _0xi) % 0x4 === 0x2` es un predicado opaco, porque el cuadrado de un entero nunca deja resto 2 al dividirlo por 4, de modo que la rama que lleva al `case 0x9` (código muerto) jamás se ejecuta; pero quien lee tiene que razonarlo para descartarla. Ninguno de los nombres conserva significado. La función devuelve exactamente el mismo resultado que la original.
+
+Por último, la ofuscación no alfanumérica construye valores y texto a partir de unos pocos símbolos aprovechando las conversiones de tipo de JavaScript. Un ejemplo mínimo:
+
+```js
++[]                          // 0
++!![]                        // 1
+!![] + !![]                  // 2
+(![] + [])[+[]]              // "f"  (el primer carácter de "false")
+(![] + [])[+!![]]            // "a"  (el segundo carácter de "false")
+```
+
+Encadenando expresiones de este estilo se puede escribir un programa completo, que a simple vista parece imposible de interpretar. Sin embargo, la guía de Jscrambler advierte que una herramienta automática de ingeniería inversa lo revierte casi de inmediato: es un ejemplo de ofuscación débil, que parece compleja pero resiste poco.
+
+**Límites y costos.** Ofuscar dificulta la lectura y la ingeniería inversa, pero no necesariamente las vuelve imposibles; además, la ofuscación "de caja negra" ideal se sabe imposible en general. Tiene costos concretos:
+
+- Agrega tiempo y complejidad al proceso de build.
+- Puede volver extremadamente difícil depurar un problema una vez que el software está ofuscado.
+- Algunos antivirus, como AVG, alertan a sus usuarios cuando visitan un sitio con código ofuscado manualmente, porque la ofuscación también sirve para esconder código malicioso.
+- Mozilla y Google no admiten en las tiendas de complementos de Firefox y Chrome las extensiones que contienen código ofuscado.
+
+La guía de Jscrambler propone evaluar una ofuscación con tres métricas: la **potencia** (en qué grado se confunde a quien lee), la **resiliencia** (qué tan bien resiste los ataques de desofuscación automática) y el **costo** (el impacto de la transformación en el tiempo de ejecución y en el tamaño del archivo). Y subraya un principio de fondo: apoyarse únicamente en la ofuscación para proteger datos sensibles es una mala práctica; debe usarse además de buenas prácticas de seguridad.
+
+## Ofuscación vs. minificación
+
+Ofuscación y minificación se parecen en que ambas reescriben el código sin alterar su comportamiento, y por eso suelen confundirse: el propio codelab de web.dev habla de "ofuscar" al describir el acortamiento de los nombres de las variables. La diferencia está en la intención. La minificación busca que viajen menos bytes; la ofuscación busca que el código sea difícil de comprender.
+
+| Aspecto | Minificación | Ofuscación |
+|---|---|---|
+| Objetivo | Reducir los bytes que viajan por la red | Dificultar la comprensión y la ingeniería inversa |
+| Técnicas típicas | Quitar comentarios y espacios, acortar nombres, reescribir expresiones | Renombrado sin sentido, codificación de datos, aplanamiento del flujo, predicados opacos, código muerto |
+| ¿Protege el código? | No: los minificadores no protegen el código fuente | Lo dificulta, pero no lo hace imposible de revertir |
+| Costo | Reduce el tamaño del archivo | Tiene un costo en tiempo de ejecución y en tamaño del archivo |
+| Comportamiento del programa | Idéntico | Idéntico |
+| Legibilidad | Menor, como efecto colateral | Menor, como objetivo |
+
+Dentro de un pipeline de optimización, la minificación es un paso habitual del build, y su resultado se comprime después para la transferencia. La ofuscación, en cambio, responde a una necesidad de seguridad y no de rendimiento: se puede combinar con las otras técnicas, pero no reemplaza a la compresión ni a una estrategia de seguridad del lado del cliente, y su costo debe evaluarse caso por caso.
 
 ## Critical rendering path y recursos render-blocking
 
@@ -334,6 +465,15 @@ app.listen(3000);
 
 El navegador anuncia qué algoritmos de compresión soporta mediante el header de request `Accept-Encoding: gzip, deflate, br`, y el servidor responde con `Content-Encoding: gzip` (o `br`) cuando decide comprimir. Como mencionamos al repasar el rendimiento general de HTML, conviene aplicar **compresión estática** (comprimir el archivo una sola vez, en tiempo de build, y servir siempre la versión comprimida) para activos que no cambian, reservando la **compresión dinámica** (comprimir en cada request) para contenido generado sobre la marcha, donde el costo de CPU de comprimir en cada solicitud debe balancearse contra el ahorro de bytes transferidos.
 
+De los algoritmos de compresión que existen, hay tres que el navegador soporta para las peticiones HTTP: **gzip** (`gzip`), el formato más usado entre servidores y clientes, construido sobre el algoritmo Deflate y soportado por todos los navegadores actuales; **deflate** (`deflate`), de uso poco frecuente; y **Brotli** (`br`), un algoritmo más nuevo que busca mejorar las tasas de compresión y, con ellas, acelerar la carga de las páginas, soportado en las versiones recientes de la mayoría de los navegadores.
+
+Los números del codelab de web.dev muestran qué se gana al sumar la compresión a un bundle que ya está minificado: la aplicación de ejemplo pasó de 225 KB a 61,6 KB al agregar el middleware `compression` de Express, y el header `content-encoding` de la respuesta confirmó que el servidor enviaba el archivo codificado con gzip. Cada enfoque tiene sus compromisos:
+
+- **Compresión dinámica**: no hay que crear ni actualizar archivos comprimidos guardados, y resulta adecuada para páginas generadas sobre la marcha; pero comprimir en niveles más altos, para lograr mejores tasas, demora más en cada petición.
+- **Compresión estática**: no hay nada que comprimir en el momento de la petición, porque los archivos se piden directamente ya comprimidos; pero los recursos deben recomprimirse en cada build, y los tiempos de build pueden crecer con niveles de compresión altos.
+
+Conviene saber, además, que muchas plataformas de hosting, CDN y servidores proxy inversos ya comprimen los recursos por defecto o permiten configurarlo fácilmente, de modo que en la práctica rara vez hace falta armar la compresión a mano en el servidor de aplicación como en el ejemplo anterior. Revisar qué hace ya la infraestructura es el primer paso antes de agregar código.
+
 ## Bundlers y code splitting
 
 A medida que una aplicación crece, el código fuente suele organizarse en decenas o cientos de módulos separados por responsabilidad. Servir cada uno de esos módulos como un archivo HTTP independiente sería, como vimos en la sección de reducción de requests, muy costoso en términos de latencia acumulada. Un **bundler** (empaquetador) es la herramienta que resuelve este problema: analiza el grafo de dependencias del código fuente (qué módulo importa a qué otro) y produce uno o varios archivos finales optimizados para producción, aplicando en el proceso minificación, eliminación de código muerto (tree shaking) y, cuando corresponde, división en partes (code splitting).
@@ -362,7 +502,7 @@ En definitiva, un bundler bien configurado resuelve simultáneamente varios de l
 
 ## Conclusión
 
-El rendimiento web no es un adorno técnico sino una dimensión central de la experiencia de usuario, con impacto directo en retención y conversión. A lo largo de este apunte vimos que optimizar una aplicación web implica trabajar en capas complementarias: entender de dónde sale la latencia de cada request (DNS, TCP, TLS, distancia geográfica) y anticiparla con resource hints o con una CDN; reducir el peso y la cantidad de recursos mediante minificación, compresión GZIP/Brotli, optimización de imágenes al tamaño real de renderizado y bundlers con code splitting; y comprender el critical rendering path para identificar qué recursos bloquean el primer render y aplicar `defer`, `async` o CSS crítico inline según corresponda. A eso se suma la disciplina de evitar redirects innecesarios, aprovechar el caching de recursos estáticos y prevenir patrones de código, como el layout thrashing, que degradan el rendimiento incluso después de que la página ya cargó. Ninguna de estas técnicas actúa de forma aislada: una aplicación verdaderamente rápida es el resultado de aplicar todas ellas de forma consistente, midiendo siempre contra la percepción real del usuario y no solo contra números de laboratorio.
+El rendimiento web no es un adorno técnico sino una dimensión central de la experiencia de usuario, con impacto directo en retención y conversión. A lo largo de este apunte vimos que optimizar una aplicación web implica trabajar en capas complementarias: entender de dónde sale la latencia de cada request (DNS, TCP, TLS, distancia geográfica) y anticiparla con resource hints o con una CDN; reducir el peso y la cantidad de recursos mediante minificación, compresión GZIP/Brotli, optimización de imágenes al tamaño real de renderizado y bundlers con code splitting; y comprender el critical rendering path para identificar qué recursos bloquean el primer render y aplicar `defer`, `async` o CSS crítico inline según corresponda. También conviene no confundir la minificación, que reduce bytes sin proteger el código, con la ofuscación, que dificulta su lectura con un costo propio y responde a una necesidad de seguridad, no de rendimiento. A eso se suma la disciplina de evitar redirects innecesarios, aprovechar el caching de recursos estáticos y prevenir patrones de código, como el layout thrashing, que degradan el rendimiento incluso después de que la página ya cargó. Ninguna de estas técnicas actúa de forma aislada: una aplicación verdaderamente rápida es el resultado de aplicar todas ellas de forma consistente, midiendo siempre contra la percepción real del usuario y no solo contra números de laboratorio.
 
 ## Bibliografía consultada
 
@@ -374,6 +514,10 @@ El rendimiento web no es un adorno técnico sino una dimensión central de la ex
 - MDN Web Docs. "CSS and JavaScript animation performance." *Web Performance Guides*. Secciones: Off Main Thread Animation (OMTA), propiedades baratas de animar (`transform`, `opacity`), fases de layout/paint/composite. https://developer.mozilla.org/en-US/docs/Web/Performance/Guides/CSS_JavaScript_animation_performance
 - web.dev. "General HTML performance considerations." *Learn Performance*. Secciones: minimizar redirects, cacheo de HTML, TTFB, compresión, CDN. https://web.dev/learn/performance/general-html-performance
 - web.dev. "Optimizing content efficiency." *Articles*. Sección: "Minification / preprocessing / context-specific optimizations". https://web.dev/articles/optimizing-content-efficiency-optimize-encoding-and-transfer#minification-preprocessing--context-specific-optimizations
+- web.dev. "Minify and compress network payloads with gzip." *Articles* (codelab). Secciones: "Minification" (ejemplo `soNice`, Terser y plugins de webpack) y "Compression" (gzip, deflate y Brotli, headers `Accept-Encoding` y `Content-Encoding`, compresión dinámica y estática). https://web.dev/articles/codelab-text-compression
+- Wikipedia (en). "Obfuscation (software)." Secciones: "Overview", "Techniques", "Disadvantages of obfuscation", "Notifying users of obfuscated code" y "Obfuscation and copyleft licenses". https://en.wikipedia.org/wiki/Obfuscation_(software)
+- Jscrambler. "JavaScript Obfuscation: The Definitive Guide." *Blog*. Fuente de un proveedor comercial: se usan las definiciones, las técnicas (aplanamiento del flujo de control), las métricas (potencia, resiliencia, costo) y los ejemplos conceptuales, no las afirmaciones sobre el producto. https://jscrambler.com/blog/javascript-obfuscation-the-definitive-guide/
+- Jscrambler. "JavaScript Obfuscator Tool." *Glossary*. Fuente de un proveedor comercial: se usa la definición de herramienta de ofuscación y las categorías de técnicas. https://jscrambler.com/glossary/javascript-obfuscator-tool/
 - web.dev. "Understanding the critical path." *Learn Performance*. Secciones: definición del critical rendering path, recursos render-blocking, TTFB, `defer`/`async`, Largest Contentful Paint. https://web.dev/learn/performance/understanding-the-critical-path
 - MDN Web Docs. "Critical rendering path." *Web Performance Guides*. Secciones: construcción del DOM, CSSOM, render tree, layout/reflow, paint, recursos render-blocking. https://developer.mozilla.org/en-US/docs/Web/Performance/Guides/Critical_rendering_path
 - web.dev. "Avoid large, complex layouts and layout thrashing." *Articles*. Secciones: definición de layout thrashing, patrón de lectura/escritura forzada, batching de operaciones DOM. https://web.dev/articles/avoid-large-complex-layouts-and-layout-thrashing
