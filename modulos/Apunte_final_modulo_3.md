@@ -90,7 +90,7 @@ app.delete('/usuarios/:id', (req, res) => {
 
 ## La restricción stateless
 
-La restricción *stateless* merece un desarrollo propio porque es, de las seis restricciones, la que más impacto tiene en la capacidad de un sistema de escalar horizontalmente. Bajo esta restricción, cada request del cliente debe contener toda la información necesaria para que el servidor la entienda y la procese, sin depender de ningún contexto almacenado de interacciones anteriores. Si una API necesita, por ejemplo, saber qué usuario está haciendo el request, esa información (típicamente un token de autenticación) debe viajar en el request mismo, en un header, por ejemplo, en vez de que el servidor recuerde "quién es" ese cliente a partir de una conexión previa.
+La restricción *stateless* merece un desarrollo propio porque es, de las restricciones de REST, la que más impacto tiene en la capacidad de un sistema de escalar horizontalmente. Bajo esta restricción, cada request del cliente debe contener toda la información necesaria para que el servidor la entienda y la procese, sin depender de ningún contexto almacenado de interacciones anteriores. Si una API necesita, por ejemplo, saber qué usuario está haciendo el request, esa información (típicamente un token de autenticación) debe viajar en el request mismo, en un header, por ejemplo, en vez de que el servidor recuerde "quién es" ese cliente a partir de una conexión previa.
 
 Esta restricción tiene una consecuencia arquitectónica directa: como ninguna request depende de un estado guardado en un servidor específico, **cualquier instancia del servidor puede atender cualquier request**, sin necesidad de que el cliente se comunique siempre con la misma instancia física. Esto es exactamente lo que permite escalar horizontalmente agregando más instancias de servidor detrás de un balanceador de carga, sin ninguna lógica adicional de "afinidad de sesión" hacia una instancia particular. El costo de esta restricción es que cada request es, en cierto sentido, más pesada: debe repetir información que, en un modelo con estado, podría transmitirse una sola vez. Pero ese costo se paga a cambio de una escalabilidad mucho más simple de lograr.
 
@@ -112,17 +112,17 @@ Un matiz importante: *stateless* se refiere al estado de la **interacción clien
 
 Dado que, en la práctica, muchas APIs se llaman a sí mismas "REST" sin cumplir estrictamente todas las restricciones de Fielding, resulta útil contar con una herramienta que permita ubicar, con precisión, qué tan cerca está una API real del ideal RESTful completo. Esa herramienta es el **Modelo de Madurez de Richardson** (*Richardson Maturity Model*, RMM), propuesto por Leonard Richardson y popularizado por Martin Fowler en un artículo que se volvió referencia obligada del tema. El modelo describe cuatro niveles progresivos, donde cada nivel incorpora las características del anterior y agrega una restricción adicional:
 
-- **Nivel 0 — El pantano de POX** (*The Swamp of POX*, "Plain Old XML"). Es el punto de partida: HTTP se usa meramente como mecanismo de túnel para un protocolo de comunicación propio. Existe un único endpoint (o unos pocos), y todas las operaciones (consultar, crear, eliminar) se envían como `POST` a esa misma dirección, con el detalle real de la operación descripto mediante un verbo dentro del body del mensaje, no en la URL. Por ejemplo:
+- **Nivel 0 — El pantano de POX** (*The Swamp of POX*, "Plain Old XML"). Es el punto de partida: HTTP se usa meramente como mecanismo de túnel para un protocolo de comunicación propio. Existe un único endpoint (o unos pocos), y todas las operaciones (consultar, crear, eliminar) se envían como `POST` a ese endpoint de servicio, con la operación identificada por un nombre propio (un "verbo" como `getUserService`, que viaja en la URL del servicio) en lugar de expresarse con el método HTTP. Por ejemplo:
 
   ```bash
-  # Obtener un usuario en Nivel 0: un único endpoint "de servicio",
+  # Obtener un usuario en Nivel 0: un endpoint "de servicio" que expone la operación por nombre,
   # el verbo de la operación (getUserService) va en la URL misma.
   curl -X POST http://localhost:3000/getUserService \
     -H "Content-Type: application/json" \
     -d '{"id": 1}'
   ```
 
-  Este enfoque es, en esencia, más parecido a RPC (*Remote Procedure Call*) que a REST: no hay concepto de recurso identificado por una URI, solo acciones remotas invocadas por nombre. Trae problemas concretos: los clientes deben conocer de memoria cada endpoint y el formato exacto de su body (sin poder inferir nada de la URL); las responses no son cacheables, porque `POST` no es cacheable por definición en HTTP; la falta de recursos identificables dificulta la escalabilidad y el uso de herramientas intermedias como proxies o CDNs; y herramientas de documentación automática (Postman, Swagger) no pueden inferir qué operaciones existen, porque las URLs describen acciones en vez de recursos.
+  Este enfoque es, en esencia, más parecido a RPC (*Remote Procedure Call*) que a REST: no hay concepto de recurso identificado por una URI, solo acciones remotas invocadas por nombre. Trae problemas concretos: los clientes deben conocer de memoria cada endpoint y el formato exacto de su body (sin poder inferir nada de la URL); las responses normalmente no se cachean, porque `POST` no es cacheable por defecto en HTTP (sus responses solo pueden reutilizarse con información de frescura explícita y un `Content-Location` que coincida con la URI del request); la falta de recursos identificables dificulta la escalabilidad y el uso de herramientas intermedias como proxies o CDNs; y herramientas de documentación automática (Postman, Swagger) no pueden inferir qué operaciones existen, porque las URLs describen acciones en vez de recursos.
 
 - **Nivel 1 — Recursos.** Se introducen URIs individuales por recurso: en vez de `/getUserService`, la API expone `/users/1`. Sin embargo, este nivel todavía suele usar `POST` casi exclusivamente para todas las operaciones, incluidas actualizaciones y eliminaciones, expresando la acción en la URL en vez de en el método HTTP:
 
@@ -143,8 +143,10 @@ Dado que, en la práctica, muchas APIs se llaman a sí mismas "REST" sin cumplir
   ```bash
   curl -X GET http://localhost:3000/users/1        # → 200 OK
   curl -X POST http://localhost:3000/users \
+    -H "Content-Type: application/json" \
     -d '{"name": "Laura"}'                          # → 201 Created
   curl -X PUT http://localhost:3000/users/1 \
+    -H "Content-Type: application/json" \
     -d '{"name": "Ana Gómez"}'                       # → 200 OK
   curl -X DELETE http://localhost:3000/users/1      # → 204 No Content
   ```
@@ -185,7 +187,7 @@ flowchart TD
 ```javascript
 // Ejemplo en Node.js: un response de Nivel 3, con HATEOAS.
 // El cliente no necesita conocer de antemano la URI de "cancelar":
-// la descubre en los enlaces (_links) de la propia response.
+// la descubre en los enlaces (links) de la propia response.
 app.get('/turnos/:id', (req, res) => {
   const turno = buscarTurnoPorId(req.params.id);
   if (!turno) return res.status(404).json({ error: 'Turno no encontrado' });
@@ -195,8 +197,10 @@ app.get('/turnos/:id', (req, res) => {
     fecha: turno.fecha,
     doctor: turno.doctorId,
     estado: turno.estado,
-    _links: {
+    links: {
       self: { href: `/turnos/${turno.id}` },
+      // Si el turno no está confirmado, "cancelar" queda undefined y
+      // JSON.stringify lo omite: la acción deja de estar disponible.
       cancelar: turno.estado === 'confirmado'
         ? { href: `/turnos/${turno.id}/cancelar`, method: 'POST' }
         : undefined,
@@ -208,7 +212,7 @@ app.get('/turnos/:id', (req, res) => {
 
 ## Limitaciones y realidad práctica
 
-Vale la pena cerrar el desarrollo conceptual con una mirada honesta a la distancia entre el ideal REST y su implementación real en la industria. HTTP fue diseñado en los años 90 para la transferencia de hipertexto; las aplicaciones web modernas tienen necesidades bastante más complejas (streaming, operaciones en tiempo real, autenticación avanzada) que seguir "HTTP tal como fue pensado" originalmente puede no resolver bien. El ejemplo más claro es la comunicación bidireccional: una aplicación de chat necesita que el servidor pueda enviar mensajes al cliente en cualquier momento, sin que medie un request previo, algo que el modelo request-response puro de HTTP no ofrece. Por eso este tipo de aplicaciones suele recurrir a WebSockets en lugar de HTTP clásico, precisamente porque HTTP no fue diseñado para ese caso de uso: en el modelo request-response puro, el servidor no puede "empujar" datos espontáneamente hacia el cliente sin que medie un request previo de este.
+Vale la pena cerrar el desarrollo conceptual con una mirada honesta a la distancia entre el ideal REST y su implementación real en la industria. HTTP fue diseñado en los años 90 para la transferencia de hipertexto; las aplicaciones web modernas tienen necesidades bastante más complejas (streaming, operaciones en tiempo real, autenticación avanzada) que seguir "HTTP tal como fue pensado" originalmente puede no resolver bien. El ejemplo más claro es la comunicación bidireccional: una aplicación de chat necesita que el servidor pueda enviar mensajes al cliente en cualquier momento, sin que medie un request previo, algo que el modelo request-response puro de HTTP no ofrece. Por eso este tipo de aplicaciones suele recurrir a WebSockets en lugar de HTTP clásico, precisamente porque HTTP no fue diseñado para ese caso de uso: en el modelo request-response puro, el servidor no puede "empujar" datos espontáneamente hacia el cliente sin que medie un request previo de este. Existen mecanismos que relajan esa limitación sin abandonar HTTP, como los *Server-Sent Events* (un canal unidireccional del servidor hacia el cliente, sobre una respuesta HTTP que el servidor mantiene abierta), pero son extensiones del modelo básico: para un canal bidireccional completo se recurre a WebSockets.
 
 En la práctica, además, muchas APIs que se autodenominan "RESTful" no siguen estrictamente los principios de REST o de HTTP: usan `POST` para operaciones que semánticamente deberían ser `GET` (a veces por limitaciones de longitud en la URL), o directamente ignoran HATEOAS porque agrega complejidad de desarrollo y los clientes suelen tener rutas hardcodeadas de antemano. Esto no necesariamente convierte a esas APIs en "incorrectas": suele ser una decisión consciente que prioriza la simplicidad y las necesidades concretas del proyecto por sobre la pureza arquitectónica.
 
@@ -224,7 +228,7 @@ El Modelo de Madurez de Richardson aporta el vocabulario preciso que falta en la
 
 ## Anexo 1 — REST vs. SOAP
 
-Este anexo compara REST con SOAP (*Simple Object Access Protocol*), su alternativa histórica más relevante para construir servicios web, porque la comparación entre ambos ayuda a entender por contraste varias de las decisiones de diseño que caracterizan a REST.
+Este anexo compara REST con SOAP (originalmente *Simple Object Access Protocol*, aunque desde la versión 1.2 el nombre dejó de ser un acrónimo), su alternativa histórica más relevante para construir servicios web, porque la comparación entre ambos ayuda a entender por contraste varias de las decisiones de diseño que caracterizan a REST.
 
 ### Protocolo vs. estilo arquitectónico
 
@@ -240,7 +244,7 @@ En cuanto a transporte, REST opera casi exclusivamente sobre HTTP, aprovechando 
 
 ### Estado, rendimiento y escalabilidad
 
-REST es, por definición, *stateless*, tal como se detalló en la sección correspondiente de este apunte: cada request se procesa de forma independiente. SOAP, en su uso más tradicional, tiende a mantener estado del cliente entre requests (por ejemplo, a través de sesiones), lo cual dificulta la escalabilidad horizontal: escalar un sistema SOAP con estado requiere mecanismos adicionales para replicar o compartir ese estado entre instancias del servidor, mientras que un sistema REST stateless puede escalarse simplemente agregando instancias detrás de un balanceador de carga, sin lógica adicional.
+REST es, por definición, *stateless*, tal como se detalló en la sección correspondiente de este apunte: cada request se procesa de forma independiente. SOAP, como protocolo de mensajería, no impone estado, pero en su uso más tradicional los servicios suelen apoyarse en sesiones o en extensiones de la familia WS-* para mantener estado del cliente entre requests, lo cual dificulta la escalabilidad horizontal: escalar un sistema SOAP con estado requiere mecanismos adicionales para replicar o compartir ese estado entre instancias del servidor, mientras que un sistema REST stateless puede escalarse simplemente agregando instancias detrás de un balanceador de carga, sin lógica adicional.
 
 En términos de rendimiento, los mensajes SOAP tienden a ser considerablemente más grandes y complejos que sus equivalentes en JSON sobre REST, debido al overhead estructural del envelope XML y a los metadatos adicionales que SOAP suele incluir (como información de WS-Addressing o WS-Security). Esto se traduce en transmisiones más lentas y mayor uso de ancho de banda para operaciones equivalentes.
 
@@ -292,7 +296,7 @@ async function obtenerUsuarioSOAP(id) {
 
   const response = await fetch('https://ejemplo.com/servicioUsuarios', {
     method: 'POST',
-    headers: { 'Content-Type': 'text/xml' },
+    headers: { 'Content-Type': 'application/soap+xml; charset=utf-8' },
     body: envelopeXml,
   });
   return response.text(); // XML a parsear
@@ -309,3 +313,7 @@ Este contraste en código ilustra, de forma concreta, la diferencia de fondo ent
 - Fowler, M. (s.f.). *Architecture*. Definiciones de arquitectura de software (Ralph Johnson), por qué es difícil de definir, y su relación con la velocidad de desarrollo a largo plazo. https://martinfowler.com/architecture/
 - Amazon Web Services (AWS). (s.f.). *The difference between SOAP and REST*. Comparación de formato de datos, gestión de estado, rendimiento, escalabilidad y seguridad entre ambos enfoques. https://aws.amazon.com/compare/the-difference-between-soap-rest/
 - Red Hat. (s.f.). *What's the difference between SOAP and REST*. Definiciones, formato de datos, transporte, y casos de uso recomendados para cada enfoque. https://www.redhat.com/en/topics/integration/whats-the-difference-between-soap-rest
+- Internet Engineering Task Force (IETF). (2022). *RFC 9110 — HTTP Semantics*. Sección 9.3.3 (POST): condiciones en las que un response a POST puede almacenarse en caché. https://www.rfc-editor.org/rfc/rfc9110
+- World Wide Web Consortium (W3C). (2007). *SOAP Version 1.2 Part 1: Messaging Framework*. Sección 1 (el nombre SOAP deja de ser un acrónimo) y estructura del envelope. https://www.w3.org/TR/soap12-part1/
+- Internet Engineering Task Force (IETF). (2004). *RFC 3902 — The "application/soap+xml" media type*. Tipo de medio de los mensajes SOAP 1.2. https://www.rfc-editor.org/rfc/rfc3902
+- WHATWG. (s.f.). *HTML Living Standard — Server-sent events*. Canal unidireccional del servidor al cliente sobre una respuesta HTTP que se mantiene abierta (`EventSource`, `text/event-stream`). https://html.spec.whatwg.org/multipage/server-sent-events.html

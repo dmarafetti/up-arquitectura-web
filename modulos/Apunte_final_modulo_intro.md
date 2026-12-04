@@ -216,7 +216,7 @@ flowchart TB
 
 **Figura 6 — Encapsulamiento de un mensaje HTTP.** El mensaje de la aplicación se envuelve sucesivamente en un segmento TCP, un paquete IP y una trama de enlace.
 
-Un detalle sutil: los *routers* intermedios solo inspeccionan hasta la capa de Internet para decidir hacia dónde reenviar el paquete. La trama de enlace se descarta y se reconstruye en cada salto (porque cada red local tiene sus propias direcciones), mientras que el paquete IP y el segmento TCP viajan intactos de un extremo al otro. Los puertos de destino (por ejemplo, 80 para HTTP y 443 para HTTPS) permiten que el sistema operativo del servidor entregue los datos al programa correcto.
+Un detalle sutil: los *routers* intermedios solo inspeccionan hasta la capa de Internet para decidir hacia dónde reenviar el paquete. La trama de enlace se descarta y se reconstruye en cada salto (porque cada red local tiene sus propias direcciones), mientras que las direcciones IP de origen y de destino y el segmento TCP se mantienen de un extremo al otro. Es una simplificación útil, no una regla absoluta: en cada salto el *router* actualiza algunos campos de la cabecera IP (por ejemplo, decrementa el TTL y recalcula su verificación de integridad), y un dispositivo NAT puede reescribir direcciones y puertos. Los puertos de destino (por ejemplo, 80 para HTTP y 443 para HTTPS) permiten que el sistema operativo del servidor entregue los datos al programa correcto.
 
 ### El principio extremo a extremo
 

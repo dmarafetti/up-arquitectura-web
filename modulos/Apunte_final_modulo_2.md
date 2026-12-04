@@ -448,10 +448,13 @@ El header propuesto con este propósito es `Idempotency-Key`, que viaja en el re
 POST /pedidos HTTP/1.1
 Host: ejemplo.com
 Content-Type: application/json
-Idempotency-Key: 9c7d2b4a-0e1f-6c83-5a2d-1b0f4e3c5a7d
+Idempotency-Key: 9c7d2b4a-0e1f-4c83-9a2d-1b0f4e3c5a7d
+Content-Length: 35
 
 { "producto": "42", "cantidad": 2 }
 ```
+
+Obsérvese el header `Content-Length`: sin él (y sin `Transfer-Encoding`), el RFC 9112 establece que un request no tiene body, de modo que el servidor no leería el JSON que sigue a la línea vacía.
 
 Su uso conlleva responsabilidades para ambas partes. El **cliente** debe generar una clave nueva y única por cada operación lógica distinta (típicamente un UUID), y reutilizar exactamente esa misma clave si necesita reenviar el request tras una falla de red. Nunca debe generar una clave nueva para lo que debería ser el mismo intento. El **servidor**, por su parte, debe almacenar temporalmente la asociación entre clave y resultado, y definir (documentándolo) durante cuánto tiempo la conserva antes de permitir que esa clave se reutilice para una operación distinta.
 
@@ -591,7 +594,7 @@ Al recibir este response, un navegador realiza automáticamente un nuevo request
 | `307` | Temporal | Sí, siempre |
 | `308` | Permanente | Sí, siempre |
 
-Esta ambigüedad histórica de `301` y `302` (que datan de los primeros años de HTTP, cuando no se había previsto con precisión qué debía pasar con un `POST` redirigido) es la razón por la que existen `307` y `308`: variantes más recientes que garantizan explícitamente que el método y el body viajan sin cambios a la nueva URL, algo indispensable para una API donde redirigir un `PUT` no puede convertirse silenciosamente en un `GET` que pierde el body.
+Esta ambigüedad histórica de `301` y `302` (que datan de los primeros años de HTTP, cuando no se había previsto con precisión qué debía pasar con un `POST` redirigido) es la razón por la que existen `307` y `308`: variantes más recientes que garantizan explícitamente que el método y el body viajan sin cambios a la nueva URL. El RFC 9110 solo contempla que, ante un `301` o un `302`, el cliente cambie un `POST` por un `GET`; con `307` lo prohíbe expresamente, y para el `301` el propio RFC recomienda usar `308` cuando ese cambio no es deseable. Eso las vuelve la opción segura para una API donde un `POST` con body no puede convertirse silenciosamente en un `GET` que pierde ese body.
 
 **Caso particular: `303 See Other`.** Este código resuelve un problema distinto, típico del patrón conocido como *Post-Redirect-Get*: cuando un formulario se envía con `POST` y la operación termina con éxito, redirigir la siguiente navegación con `303` fuerza al cliente a continuar con un `GET` hacia la nueva URL, sin reenviar el body original. Esto evita que, si el usuario recarga la página de confirmación, el navegador vuelva a disparar el mismo `POST` (y, por ejemplo, duplique una compra), un mecanismo emparentado con el problema de idempotencia ya discutido en este apunte.
 
@@ -628,6 +631,8 @@ Un uso muy habitual de las redirecciones permanentes es forzar el uso de HTTPS: 
 ## Bibliografía consultada
 
 - Internet Engineering Task Force (IETF). (1999). *RFC 2616 — Hypertext Transfer Protocol -- HTTP/1.1*. Secciones sobre formato de mensajes y métodos. https://datatracker.ietf.org/doc/html/rfc2616
+- Internet Engineering Task Force (IETF). (2022). *RFC 9110 — HTTP Semantics*. Sección 15.4 (redirecciones 3xx: 301, 302, 307 y 308) sobre la preservación del método en la redirección. https://www.rfc-editor.org/rfc/rfc9110
+- Internet Engineering Task Force (IETF). (2022). *RFC 9112 — HTTP/1.1*. Sección 6.3 (longitud del body de un mensaje: Content-Length, Transfer-Encoding y ausencia de ambos). https://www.rfc-editor.org/rfc/rfc9112
 - Mozilla Developer Network (MDN). (s.f.). *What is a URL*. Anatomía completa de una URL: esquema, autoridad, dominio, puerto, ruta, query y fragmento. https://developer.mozilla.org/en-US/docs/Learn_web_development/Howto/Web_mechanics/What_is_a_URL
 - Wikipedia (inglés). (s.f.). *Uniform Resource Identifier*. Definición de URI, relación con URL y URN, sintaxis general de cinco componentes. https://en.wikipedia.org/wiki/Uniform_Resource_Identifier
 - Wikipedia (inglés). (s.f.). *User-Agent header*. Definición, formato típico de navegadores y bots, funciones de negociación de contenido e identificación. https://en.wikipedia.org/wiki/User-Agent_header
